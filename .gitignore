@@ -1,0 +1,15 @@
+# deps / builds
+node_modules/
+web/dist/
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# your songs never get committed: only the generated demo is tracked
+web/public/songs/*
+!web/public/songs/demo/
+my-songs/
+
+.DS_Store
+Thumbs.db

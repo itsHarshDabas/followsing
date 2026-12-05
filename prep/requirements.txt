@@ -1,0 +1,8 @@
+# FollowSing prep — Python 3.10 to 3.12 recommended (3.13 works for Demucs; WhisperX needs <3.14).
+
+# Stem separation: vocals.wav + instrumental.wav
+demucs>=4.1.0
+
+# Word-level alignment of your .lrc to the vocal stem (optional).
+# Without it prep.py still works and falls back to line-level .lrc timing.
+whisperx>=3.8,<4

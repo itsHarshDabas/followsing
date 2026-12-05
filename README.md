@@ -1,0 +1,195 @@
+# FollowSing
+
+Karaoke where the music follows the singer.
+
+This repo has the first two pieces:
+
+1. **`prep/prep.py`** takes a song you own and your own `.lrc` lyrics. It splits the vocals from the music with Demucs, aligns each lyric word to the vocal stem with WhisperX, and writes `song.json`.
+2. **`web/`** is a React + Vite karaoke page. It plays the instrumental through Web Audio and lights up each word as it's sung.
+
+The "follow the singer" part (mic input, tempo tracking in an AudioWorklet) comes next and builds on the same audio engine.
+
+Everything runs on your machine. No audio or lyrics are uploaded anywhere, and the repo ships no copyrighted material: the demo song is synthesized by `prep/make_demo.py` and the demo lyrics are original.
+
+<p align="center"><em>Dark stage, drifting colour, one line in focus, each word filling as it's sung.</em></p>
+
+---
+
+## Quick start (demo only)
+
+```bash
+cd web
+npm install
+npm run dev
+```
+
+Open the URL Vite prints (usually http://localhost:5173) and press **Space**.
+
+---
+
+## Setup for your own songs
+
+You need **Node 18+**, **Python 3.10–3.12** and **ffmpeg**.
+
+### 1. ffmpeg
+
+| OS | Command |
+|---|---|
+| macOS | `brew install ffmpeg` |
+| Windows | `winget install Gyan.FFmpeg` (then open a new terminal) |
+| Ubuntu / Debian | `sudo apt install ffmpeg` |
+
+Check it with `ffmpeg -version`.
+
+### 2. Python environment
+
+```bash
+# from the repo root
+python3 -m venv .venv
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
+pip install -r prep/requirements.txt
+```
+
+This installs PyTorch, Demucs and WhisperX (a few GB the first time). On the first run, Demucs and the alignment model also download their weights. After that everything works offline.
+
+> WhisperX is optional. If it isn't installed, or alignment fails, `prep.py` falls back to the line timings from your `.lrc` and spreads each line's words evenly. The page still works and still highlights word by word, just less precisely.
+
+### 3. Web page
+
+```bash
+cd web
+npm install
+```
+
+---
+
+## Add a song (example: "Arz Kiya Hai")
+
+1. Put your audio file and your `.lrc` in `my-songs/` at the repo root. Git ignores that folder.
+
+   ```
+   my-songs/
+     arz-kiya-hai.mp3
+     arz-kiya-hai.lrc
+   ```
+
+2. Run prep from the repo root:
+
+   ```bash
+   python prep/prep.py \
+     --audio my-songs/arz-kiya-hai.mp3 \
+     --lrc   my-songs/arz-kiya-hai.lrc \
+     --title "Arz Kiya Hai" --artist "Anuv Jain"
+   ```
+
+   This writes `web/public/songs/arz-kiya-hai/` containing `instrumental.wav`, `vocals.wav` and `song.json`, and adds the song to the picker. Git ignores that folder too.
+
+3. Start (or reload) the page with `cd web && npm run dev`, then choose the song from the picker at the top right. You can also go straight to `http://localhost:5173/#/arz-kiya-hai`.
+
+On a laptop CPU, Demucs takes roughly 1–3× the song's length. A GPU is much faster.
+
+### Hindi / Urdu lyrics
+
+The aligner needs an acoustic model that knows your lyrics' alphabet. `prep.py` checks which script your `.lrc` is written in and picks one:
+
+| Your `.lrc` is written in | Model used | Example |
+|---|---|---|
+| Romanized (Latin letters) | English wav2vec2 (`en`) | `arz kiya hai` |
+| Devanagari | Hindi wav2vec2 (`hi`) | `अर्ज़ किया है` |
+| Urdu (Nastaliq / Arabic script) | Urdu wav2vec2 (`ur`) | `عرض کیا ہے` |
+
+Romanized Hindi aligns well with the English model, because it maps Latin letters to sounds. If a romanized song still drifts, try `--language hi` with a Devanagari `.lrc`, or pass any Hugging Face wav2vec2 CTC model with `--align-model`.
+
+The page uses Noto Sans Devanagari and Noto Nastaliq Urdu, and switches to right-to-left for Urdu-script lyrics.
+
+### Useful flags
+
+| Flag | What it does |
+|---|---|
+| `--align lrc` | Skip WhisperX and use the `.lrc` timings only |
+| `--language hi` | Force the alignment language (`auto` by default) |
+| `--offset 0.25` | Shift all lyrics later by 0.25 s (negative = earlier) |
+| `--stems-dir DIR` | Use stems you made elsewhere (`DIR/vocals.wav` + `DIR/no_vocals.wav`) |
+| `--resplit` | Run Demucs again (re-runs normally reuse the last stems) |
+| `--device cuda` | `auto`, `cpu`, `cuda` or `mps` |
+| `--web-format flac` | Smaller lossless instrumental instead of WAV |
+| `--id my-name` | Folder / URL name (defaults to a slug of the title) |
+
+Run `python prep/prep.py --help` for the full list.
+
+---
+
+## The `.lrc` format
+
+See [`examples/template.lrc`](examples/template.lrc). In short:
+
+```
+[ti:Song Title]
+[ar:Artist]
+[00:12.40]First lyric line
+[00:17.85]Second lyric line
+[00:28.00]                     <- empty stamped line = instrumental break
+```
+
+The parser also handles several stamps on one line (`[00:10.00][01:20.00]chorus`), `[offset:±ms]`, and enhanced word stamps (`<00:12.40>word`). If every line already has word stamps, alignment is skipped.
+
+---
+
+## How the page stays in sync
+
+* **The audio clock is the only clock.** `PlaybackEngine` (`web/src/audio/engine.js`) plays the decoded instrumental through an `AudioBufferSourceNode`. Song position is always `audioCtx.currentTime − startTime`, adjusted for output latency, so the lyrics match what you hear, not a timer.
+* **React stays off the audio path.** React renders the lyric lines once per song. A single `requestAnimationFrame` loop in `App.jsx` reads the clock and calls `update(t)` on the lyrics, transport and visualizer. Those update the DOM directly through refs (a CSS `--p` variable per word drives the fill), so nothing re-renders during playback.
+* **Play, pause and seek** make a fresh source node at the new offset, because Web Audio source nodes can only start once.
+
+Controls: **Space** play/pause · **← →** ±5 s · **↑ ↓** previous/next line · click a lyric line to jump to it · drag the bar to seek.
+
+---
+
+## `song.json`
+
+```jsonc
+{
+  "version": 1,
+  "title": "…", "artist": "…",
+  "audio": "instrumental.wav",
+  "duration": 241.3,
+  "script": "latin",                     // latin | devanagari | arabic
+  "alignment": { "method": "whisperx", "language": "en", "alignedLines": 38 },
+  "lines": [
+    {
+      "start": 12.31, "end": 16.02, "text": "…",
+      "source": "aligned",               // aligned | enhanced | estimated
+      "words": [{ "text": "…", "start": 12.31, "end": 12.7 }]
+    }
+  ]
+}
+```
+
+---
+
+## Project layout
+
+```
+prep/
+  prep.py          Demucs -> alignment -> song.json
+  lrc.py           .lrc parser + timing helpers (no dependencies)
+  make_demo.py     rebuilds the bundled demo song
+  test_prep.py     python -m unittest discover -s prep
+web/
+  src/audio/engine.js      Web Audio playback + clock
+  src/lib/timeline.js      pure timing helpers (npm test)
+  src/components/          Lyrics, Transport, Visualizer
+  public/songs/<id>/       generated songs (git-ignored, except demo)
+examples/template.lrc
+```
+
+## Troubleshooting
+
+* **Lyrics are early or late for the whole song:** re-run the same command with `--offset` (e.g. `--offset -0.3`). Re-runs reuse the stems from the last run, so only alignment runs again. Pass `--resplit` to force Demucs.
+* **"WhisperX not installed: falling back…":** this is expected if you skipped it. `pip install whisperx` enables word alignment.
+* **Some lines are line-synced only:** the log names each line that fell back. The usual causes are a stamp far from where the line is actually sung, or text that doesn't match what's sung.
+* **The page says it can't load the song:** check that `web/public/songs/<id>/song.json` exists and that the dev server was started from `web/`.
+
+## License
+
+MIT for the code. Bring your own music and lyrics. Only use songs you own or that are free to use.
