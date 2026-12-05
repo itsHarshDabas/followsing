@@ -17,7 +17,7 @@ export function noteName(midi) {
  * buffer directly. If a `guide` is given (the song's own vocal melody), it is
  * drawn as a soft ribbon so you can see where the tune goes next.
  */
-const VoicePanel = forwardRef(function VoicePanel({ mic, micState, onToggle, guide, follow }, ref) {
+const VoicePanel = forwardRef(function VoicePanel({ mic, micState, onToggle, guide, follow, followOn, canFollow, onToggleFollow }, ref) {
   const canvasRef = useRef(null)
   const noteRef = useRef(null)
   const meterRef = useRef(null)
@@ -207,7 +207,18 @@ const VoicePanel = forwardRef(function VoicePanel({ mic, micState, onToggle, gui
               {status}
             </span>
             {follow?.detail && <span className="voice__detail">{follow.detail}</span>}
-            <span className="voice__note" ref={noteRef} aria-label="Current note">
+            {canFollow && (
+              <button
+                className={`switch ${followOn ? 'is-on' : ''}`}
+                onClick={onToggleFollow}
+                aria-pressed={followOn}
+                title="Music follows your pace (F)"
+              >
+                <span className="switch__knob" />
+                Follow me
+              </button>
+            )}
+            <span className={`voice__note ${canFollow ? '' : 'is-push'}`} ref={noteRef} aria-label="Current note">
               –
             </span>
           </div>

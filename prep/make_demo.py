@@ -3,11 +3,17 @@
 
 Synthesizes a short 96 BPM instrumental with the standard library, writes an
 original .lrc, then runs prep.py on it (with --no-separate, since there are no
-vocals to remove). Re-run any time:  python prep/make_demo.py
+vocals to remove). It also synthesizes a simple "sung" melody as vocals.wav,
+so follow mode has a guide melody to follow on the demo.
+Re-run any time:  python prep/make_demo.py
+
+`python prep/make_demo.py --singer out.wav --tempo 0.9` instead renders just
+that melody at another tempo / key, handy as a fake singer for testing.
 """
 
 from __future__ import annotations
 
+import json
 import math
 import random
 import struct
@@ -74,6 +80,49 @@ def render() -> list[float]:
     return [x / peak * 0.85 for x in out]
 
 
+# The demo tune: per lyric line, (scale degree in A minor, beats). Original.
+PHRASES = [
+    [(0, 1), (2, 0.5), (4, 0.5), (4, 1), (3, 0.5), (2, 0.5), (1, 1.5)],
+    [(4, 0.5), (4, 0.5), (5, 1), (4, 0.5), (2, 0.5), (3, 1), (2, 0.5), (0, 1.5)],
+    [(2, 1), (4, 1), (7, 1.5), (6, 0.5), (4, 2)],
+    [(5, 0.5), (4, 0.5), (2, 1), (3, 1), (1, 0.5), (0, 0.5), (1, 2)],
+    [(4, 0.5), (5, 0.5), (7, 1), (6, 1), (4, 0.5), (2, 0.5), (0, 2)],
+]
+A_MINOR = [57, 59, 60, 62, 64, 65, 67, 69]
+
+
+def melody_notes(tempo: float = 1.0, transpose: int = 0) -> list[tuple[float, float, int]]:
+    """(start, length, midi) for the demo tune; tempo < 1 sings slower."""
+    notes = []
+    for i, phrase in enumerate(PHRASES):
+        t = (BAR * (1 + 2 * i) + 0.15) / tempo
+        for deg, beats in phrase:
+            d = beats * BEAT / tempo
+            notes.append((t, d * 0.94, A_MINOR[deg] + transpose))
+            t += d
+    return notes
+
+
+def render_voice(tempo: float = 1.0, transpose: int = 0, dur: float | None = None) -> list[float]:
+    """A plain synthetic 'ah': harmonics with vibrato and soft attack."""
+    dur = dur or DUR / tempo
+    n = int(dur * SR)
+    out = [0.0] * n
+    for start, length, m in melody_notes(tempo, transpose):
+        f = hz(m)
+        a, b = int(start * SR), min(n, int((start + length) * SR))
+        phase = 0.0
+        for i in range(a, b):
+            t = (i - a) / SR
+            vib = 1 + 0.008 * math.sin(2 * math.pi * 5.2 * t) * min(1, t / 0.25)
+            phase += 2 * math.pi * f * vib / SR
+            env = min(1, t / 0.04) * min(1, (length - t) / 0.06)
+            out[i] += 0.3 * env * (math.sin(phase) + 0.6 * math.sin(2 * phase)
+                                   + 0.35 * math.sin(3 * phase) + 0.15 * math.sin(4 * phase))
+    peak = max(abs(x) for x in out) or 1.0
+    return [x / peak * 0.8 for x in out]
+
+
 def write_wav(path: Path, samples: list[float]) -> None:
     with wave.open(str(path), "wb") as w:
         w.setnchannels(1)
@@ -112,6 +161,16 @@ def write_lrc(path: Path) -> None:
 
 
 def main() -> None:
+    import argparse
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--singer", type=Path, help="only render the tune to this wav (a fake singer)")
+    ap.add_argument("--tempo", type=float, default=1.0)
+    ap.add_argument("--transpose", type=int, default=0)
+    a = ap.parse_args()
+    if a.singer:
+        write_wav(a.singer, render_voice(a.tempo, a.transpose))
+        print(f"wrote {a.singer}")
+        return
     with tempfile.TemporaryDirectory() as tmp:
         wav, lrc = Path(tmp) / "demo.wav", Path(tmp) / "demo.lrc"
         print("synthesizing demo instrumental…")
@@ -120,6 +179,13 @@ def main() -> None:
         prep.main(["--audio", str(wav), "--lrc", str(lrc), "--id", "demo",
                    "--title", "FollowSing Demo", "--artist", "Synth placeholder",
                    "--no-separate", "--align", "lrc"])
+    out_dir = prep.DEFAULT_SONGS_DIR / "demo"
+    print("synthesizing demo guide vocal…")
+    write_wav(out_dir / "vocals.wav", render_voice())
+    doc_path = out_dir / "song.json"
+    doc = json.loads(doc_path.read_text("utf-8"))
+    doc["vocals"] = "vocals.wav"
+    doc_path.write_text(json.dumps(doc, ensure_ascii=False, indent=1) + "\n", "utf-8")
 
 
 if __name__ == "__main__":

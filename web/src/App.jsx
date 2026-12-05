@@ -6,6 +6,8 @@ import Transport from './components/Transport.jsx'
 import Visualizer from './components/Visualizer.jsx'
 import VoicePanel from './components/VoicePanel.jsx'
 import { MicInput } from './audio/mic.js'
+import { loadGuide } from './audio/guide.js'
+import { FollowSession } from './audio/follow.js'
 
 const SONGS = `${import.meta.env.BASE_URL}songs`
 
@@ -30,6 +32,11 @@ export default function App() {
   const [status, setStatus] = useState({ phase: 'idle', progress: 0, error: null })
   const [transport, setTransport] = useState(engine.snapshot())
   const [micState, setMicState] = useState(mic.snapshot())
+  const [guide, setGuide] = useState(null) // the original singer's melody
+  const [guideStatus, setGuideStatus] = useState('none') // none | loading | ready | missing | error
+  const [followOn, setFollowOn] = useState(true)
+  const [follow, setFollow] = useState(null) // coarse follow status for the UI
+  const sessionRef = useRef(null)
 
   const lyricsRef = useRef(null)
   const transportRef = useRef(null)
@@ -75,6 +82,8 @@ export default function App() {
     if (!songId) return
     let cancelled = false
     setSong(null)
+    setGuide(null)
+    setGuideStatus('none')
     setStatus({ phase: 'loading', progress: 0, error: null })
     ;(async () => {
       try {
@@ -88,6 +97,20 @@ export default function App() {
           if (!cancelled) setStatus((s) => (Math.abs(s.progress - p) > 0.02 || p === 1 ? { ...s, progress: p } : s))
         })
         if (!cancelled && ok) setStatus({ phase: 'ready', progress: 1, error: null })
+        // Then the vocal stem -> guide melody, in the background.
+        if (cancelled || !ok) return
+        setGuideStatus('loading')
+        try {
+          const g = await loadGuide(`${SONGS}/${encodeURIComponent(songId)}/${data.vocals || 'vocals.wav'}`)
+          if (cancelled) return
+          if (g && g.voicedRatio > 0.02) {
+            setGuide(g)
+            setGuideStatus('ready')
+          } else setGuideStatus('missing')
+        } catch (e) {
+          console.warn('guide analysis failed', e)
+          if (!cancelled) setGuideStatus('error')
+        }
       } catch (e) {
         if (!cancelled) setStatus({ phase: 'error', progress: 0, error: e.message })
       }
@@ -96,6 +119,60 @@ export default function App() {
       cancelled = true
     }
   }, [songId, engine])
+
+  // Follow mode: live whenever the mic is on and we know the song's melody.
+  const micOn = micState.state === 'on'
+  useEffect(() => {
+    if (!micOn || !guide) return
+    const s = new FollowSession(engine, mic, guide)
+    sessionRef.current = s
+    return () => {
+      s.dispose()
+      sessionRef.current = null
+      setFollow(null)
+    }
+  }, [micOn, guide, engine, mic])
+
+  useEffect(() => {
+    sessionRef.current?.setEnabled(followOn)
+  }, [followOn, micOn, guide])
+
+  // Poll the coarse follow state a few times a second (React only re-renders on change).
+  useEffect(() => {
+    if (!micOn || !guide) return
+    const id = setInterval(() => {
+      const s = sessionRef.current
+      if (!s) return
+      const st = s.status()
+      const next = { mode: st.mode, rate: Math.round(st.rate * 20) / 20, transpose: st.transpose, locked: st.locked }
+      setFollow((prev) =>
+        prev && prev.mode === next.mode && prev.rate === next.rate && prev.transpose === next.transpose && prev.locked === next.locked
+          ? prev
+          : next,
+      )
+    }, 200)
+    return () => clearInterval(id)
+  }, [micOn, guide])
+
+  // Draw the guide in your octave.
+  useEffect(() => {
+    if (!guide) return
+    const id = setInterval(() => {
+      const r = mic.ring
+      let sum = 0
+      let n = 0
+      for (let k = 1; k <= Math.min(r.head, 500); k++) {
+        const m = r.midi[(r.head - k) % MicInput.HISTORY]
+        if (m === m) {
+          sum += m
+          n++
+        }
+      }
+      const tr = sessionRef.current?.ctl.follower.transpose || 0
+      if (n > 50) guide.shift = tr + 12 * Math.round((sum / n - tr - guide.meanMidi) / 12)
+    }, 1000)
+    return () => clearInterval(id)
+  }, [guide, mic])
 
   // The render loop: one rAF drives lyrics, clock and visualizer from the audio clock.
   useEffect(() => {
@@ -106,7 +183,7 @@ export default function App() {
       lyricsRef.current?.update(t)
       transportRef.current?.update(t)
       vizRef.current?.update()
-      if (engine.ctx) voiceRef.current?.update(engine.ctx.currentTime, t)
+      if (engine.ctx) voiceRef.current?.update(engine.ctx.currentTime, t, engine.rate)
       id = requestAnimationFrame(tick)
     }
     id = requestAnimationFrame(tick)
@@ -119,6 +196,10 @@ export default function App() {
       if (e.target.closest('input, select, textarea')) return
       if (e.key === 'm' || e.key === 'M') {
         toggleMic()
+        return
+      }
+      if (e.key === 'f' || e.key === 'F') {
+        setFollowOn((v) => !v)
         return
       }
       if (!song) return
@@ -221,7 +302,17 @@ export default function App() {
 
       <footer className="dock">
         <Visualizer ref={vizRef} engine={engine} ambientRef={ambientRef} />
-        <VoicePanel ref={voiceRef} mic={mic} micState={micState} onToggle={toggleMic} />
+        <VoicePanel
+          ref={voiceRef}
+          mic={mic}
+          micState={micState}
+          onToggle={toggleMic}
+          guide={guide}
+          follow={followView(guideStatus, followOn, follow, micState)}
+          followOn={followOn}
+          canFollow={guideStatus === 'ready'}
+          onToggleFollow={() => setFollowOn((v) => !v)}
+        />
         <Transport
           ref={transportRef}
           engine={engine}
@@ -232,7 +323,7 @@ export default function App() {
         <p className="hints">
           <kbd>Space</kbd> play · <kbd>←</kbd>
           <kbd>→</kbd> 5s · <kbd>↑</kbd>
-          <kbd>↓</kbd> line · <kbd>M</kbd> mic · click a line to jump
+          <kbd>↓</kbd> line · <kbd>M</kbd> mic · <kbd>F</kbd> follow · click a line to jump
         </p>
       </footer>
     </div>
@@ -243,4 +334,20 @@ function alignmentHelp(m) {
   if (m === 'whisperx') return 'Word timings aligned to the vocal stem with WhisperX'
   if (m === 'lrc-words') return 'Word timings from the .lrc file'
   return 'Line timings from the .lrc; word timings are estimated'
+}
+
+/** What the voice panel says about follow mode. */
+function followView(guideStatus, followOn, f, mic) {
+  if (guideStatus === 'loading') return { detail: 'Learning the melody…' }
+  if (guideStatus === 'missing' || guideStatus === 'error')
+    return { detail: 'No vocal stem for this song, so the music can’t follow yet. Re-run prep (see README).' }
+  if (guideStatus !== 'ready') return null
+  if (!followOn) return { detail: 'Follow is off: the music keeps its own time' }
+  if (!f) return null
+  if (f.mode === 'waiting') return { label: 'Waiting for you', tone: 'wait', detail: 'Start the line and the music comes back in' }
+  const bits = []
+  if (Math.abs(f.rate - 1) >= 0.05) bits.push(`tempo ${f.rate.toFixed(2)}×`)
+  if (f.transpose) bits.push(`key ${f.transpose > 0 ? '+' : ''}${f.transpose}`)
+  const label = mic.singing ? (f.locked ? 'Following you' : 'Finding you…') : null
+  return { label, detail: bits.join(' · ') || (f.locked ? 'in time' : '') }
 }
