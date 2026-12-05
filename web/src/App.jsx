@@ -4,6 +4,8 @@ import { normaliseSong } from './lib/timeline.js'
 import Lyrics from './components/Lyrics.jsx'
 import Transport from './components/Transport.jsx'
 import Visualizer from './components/Visualizer.jsx'
+import VoicePanel from './components/VoicePanel.jsx'
+import { MicInput } from './audio/mic.js'
 
 const SONGS = `${import.meta.env.BASE_URL}songs`
 
@@ -16,21 +18,40 @@ export default function App() {
   const engineRef = useRef(null)
   if (!engineRef.current) engineRef.current = new PlaybackEngine()
   const engine = engineRef.current
+  const micRef = useRef(null)
+  if (!micRef.current) micRef.current = new MicInput()
+  const mic = micRef.current
+  // handy for poking at the audio from the console while developing
+  if (import.meta.env.DEV) window.__followsing = { engine, mic }
 
   const [songs, setSongs] = useState([])
   const [songId, setSongId] = useState(songIdFromHash)
   const [song, setSong] = useState(null)
   const [status, setStatus] = useState({ phase: 'idle', progress: 0, error: null })
   const [transport, setTransport] = useState(engine.snapshot())
+  const [micState, setMicState] = useState(mic.snapshot())
 
   const lyricsRef = useRef(null)
   const transportRef = useRef(null)
   const vizRef = useRef(null)
+  const voiceRef = useRef(null)
   const ambientRef = useRef(null)
 
   // Coarse engine state (playing/paused/loaded) is the only audio state in React.
   useEffect(() => engine.subscribe(setTransport), [engine])
-  useEffect(() => () => engine.dispose(), [engine])
+  useEffect(() => mic.subscribe(setMicState), [mic])
+  useEffect(
+    () => () => {
+      mic.stop()
+      engine.dispose()
+    },
+    [engine, mic],
+  )
+
+  const toggleMic = useCallback(() => {
+    if (mic.state === 'on') mic.stop()
+    else mic.start(engine.ensureContext())
+  }, [mic, engine])
 
   // Song list
   useEffect(() => {
@@ -85,6 +106,7 @@ export default function App() {
       lyricsRef.current?.update(t)
       transportRef.current?.update(t)
       vizRef.current?.update()
+      if (engine.ctx) voiceRef.current?.update(engine.ctx.currentTime, t)
       id = requestAnimationFrame(tick)
     }
     id = requestAnimationFrame(tick)
@@ -95,6 +117,10 @@ export default function App() {
   useEffect(() => {
     const onKey = (e) => {
       if (e.target.closest('input, select, textarea')) return
+      if (e.key === 'm' || e.key === 'M') {
+        toggleMic()
+        return
+      }
       if (!song) return
       const t = engine.currentTime
       if (e.code === 'Space') {
@@ -116,7 +142,7 @@ export default function App() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [song, engine])
+  }, [song, engine, toggleMic])
 
   const onSeekLine = useCallback((line) => engine.seek(Math.max(0, line.start - 0.4)), [engine])
 
@@ -195,6 +221,7 @@ export default function App() {
 
       <footer className="dock">
         <Visualizer ref={vizRef} engine={engine} ambientRef={ambientRef} />
+        <VoicePanel ref={voiceRef} mic={mic} micState={micState} onToggle={toggleMic} />
         <Transport
           ref={transportRef}
           engine={engine}
@@ -205,7 +232,7 @@ export default function App() {
         <p className="hints">
           <kbd>Space</kbd> play · <kbd>←</kbd>
           <kbd>→</kbd> 5s · <kbd>↑</kbd>
-          <kbd>↓</kbd> line · click a line to jump
+          <kbd>↓</kbd> line · <kbd>M</kbd> mic · click a line to jump
         </p>
       </footer>
     </div>
