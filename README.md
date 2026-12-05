@@ -7,7 +7,9 @@ This repo has the first two pieces:
 1. **`prep/prep.py`** takes a song you own and your own `.lrc` lyrics. It splits the vocals from the music with Demucs, aligns each lyric word to the vocal stem with WhisperX, and writes `song.json`.
 2. **`web/`** is a React + Vite karaoke page. It plays the instrumental through Web Audio and lights up each word as it's sung.
 
-The "follow the singer" part (mic input, tempo tracking in an AudioWorklet) comes next and builds on the same audio engine.
+3. **Live voice** (`web/src/audio/mic.*`): press **M** and the page listens to your mic, shows your pitch as a live trace and tells you when you're singing. The analysis runs in an AudioWorklet on the audio thread.
+
+Next up: tracking where you are in the song and making the music follow your pace.
 
 Everything runs on your machine. No audio or lyrics are uploaded anywhere, and the repo ships no copyrighted material: the demo song is synthesized by `prep/make_demo.py` and the demo lyrics are original.
 
@@ -141,9 +143,18 @@ The parser also handles several stamps on one line (`[00:10.00][01:20.00]chorus`
 * **React stays off the audio path.** React renders the lyric lines once per song. A single `requestAnimationFrame` loop in `App.jsx` reads the clock and calls `update(t)` on the lyrics, transport and visualizer. Those update the DOM directly through refs (a CSS `--p` variable per word drives the fill), so nothing re-renders during playback.
 * **Play, pause and seek** make a fresh source node at the new offset, because Web Audio source nodes can only start once.
 
-Controls: **Space** play/pause · **← →** ±5 s · **↑ ↓** previous/next line · click a lyric line to jump to it · drag the bar to seek.
+Controls: **M** mic on/off · **Space** play/pause · **← →** ±5 s · **↑ ↓** previous/next line · click a lyric line to jump to it · drag the bar to seek.
 
 ---
+
+## Your voice (mic)
+
+Press **M** or the mic button. Wear headphones, so the mic hears only you.
+
+* `getUserMedia` with echo cancelling, noise suppression and auto gain **off**: they bend pitch and loudness.
+* An AudioWorklet (`mic.worklet.js`) downsamples to ~11 kHz and every 20 ms runs **YIN** pitch detection plus a loudness gate with an adaptive noise floor. It posts one small message per frame (`time, pitch, level, voiced, singing`). The same code (`audio/dsp/pitch.js`) will analyse the song's vocal stem, so the two are directly comparable.
+* Frames land in a ring buffer. The rAF loop draws the pitch trace from it; React only re-renders when singing starts or stops.
+* Nothing is recorded or uploaded.
 
 ## `song.json`
 
