@@ -102,7 +102,7 @@ export function simulate(guide, { seconds, singerTempo = () => 1, silences = [],
       inSilence.done = true
       singer = inSilence.restartFrom
     }
-    if (!inSilence) singer += singerTempo(t) * hop
+    if (!inSilence || inSilence.keepTime) singer += singerTempo(t) * hop
     const j = Math.round(singer / hop)
     let midi = !inSilence && j < guide.midi.length ? guide.midi[j] : NaN
     if (midi === midi) {
@@ -110,6 +110,7 @@ export function simulate(guide, { seconds, singerTempo = () => 1, silences = [],
       if (r() < 0.05) midi = NaN
     }
     const singing = midi === midi || (!inSilence && guide.midi[j] === guide.midi[j])
+    const before = music
     const cmd = ctl.onFrame({ midi, singing }, { pos: music, rate, playing })
     if (cmd?.type === 'rate') target = cmd.rate
     else if (cmd?.type === 'wait') playing = false
@@ -117,9 +118,10 @@ export function simulate(guide, { seconds, singerTempo = () => 1, silences = [],
       playing = true
       music = cmd.from
     } else if (cmd?.type === 'seek') music = cmd.to
-    rate += Math.max(-0.6 * hop, Math.min(0.6 * hop, target - rate))
+    rate += Math.max(-1.5 * hop, Math.min(1.5 * hop, target - rate))
     if (playing) music += rate * hop
-    log.push({ t, music, singer, rate, playing, inSilence: !!inSilence, cmd })
+    log.push({ t, music, before, singer, rate, playing, inSilence: !!inSilence, cmd })
+    if (singer >= guide.midi.length * hop - 1) break
   }
   return log
 }
@@ -132,3 +134,11 @@ export function syncError(log, from, to, guide) {
   return { median: errs[errs.length >> 1], p90: errs[Math.floor(errs.length * 0.9)] }
 }
 
+
+/** Real singers skip notes and breathe mid-line while keeping time. */
+export function breaths(seconds, { seed = 4, every = 6, min = 0.4, max = 1.4 } = {}) {
+  const r = rng(seed)
+  const out = []
+  for (let t = 5 + r() * every; t < seconds; t += every * (0.5 + r())) out.push({ at: t, for: min + r() * (max - min), keepTime: true })
+  return out
+}

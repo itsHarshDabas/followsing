@@ -9,7 +9,7 @@ import { Wsola } from './dsp/wsola.js'
 
 const FADE_SEC = 0.03
 const REPORT_EVERY = 3 // blocks (~9 ms at 44.1 kHz)
-const MAX_SLEW = 0.6 // rate units per second: tempo glides, never jumps
+const MAX_SLEW = 1.5 // rate units per second: tempo glides, never jumps
 
 class PlayerProcessor extends AudioWorkletProcessor {
   constructor() {
