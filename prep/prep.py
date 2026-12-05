@@ -110,11 +110,14 @@ def separate(audio: Path, out_dir: Path, model: str, device: str) -> tuple[Path,
             cmd += ["-d", device]
         log(f"separating stems with Demucs ({model}) — this can take a few minutes on CPU…")
         t0 = time.time()
-        subprocess.run(cmd, check=True)
-        stem_dir = tmp / "out" / model / "track"
-        vocals, inst = stem_dir / "vocals.wav", stem_dir / "no_vocals.wav"
-        if not vocals.exists() or not inst.exists():
-            die(f"Demucs finished but stems were not found in {stem_dir}")
+        if subprocess.run(cmd).returncode != 0:
+            die("Demucs failed (see its output above). If it could not download the model, "
+                "check your connection, or try --demucs-model hf://htdemucs to fetch it from Hugging Face.")
+        # Demucs writes <out>/<model name>/track/{vocals,no_vocals}.wav
+        found = sorted((tmp / "out").rglob("no_vocals.wav"))
+        if not found or not (found[0].parent / "vocals.wav").exists():
+            die(f"Demucs finished but stems were not found in {tmp / 'out'}")
+        vocals, inst = found[0].parent / "vocals.wav", found[0]
         out_v, out_i = out_dir / "vocals.wav", out_dir / "_instrumental_src.wav"
         shutil.move(str(vocals), out_v)
         shutil.move(str(inst), out_i)
