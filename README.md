@@ -66,7 +66,20 @@ npm install
 
 ## Add a song (example: "Arz Kiya Hai")
 
-1. Put your audio file and your `.lrc` in `my-songs/` at the repo root. Git ignores that folder.
+### From the page (easiest)
+
+1. Start the page with `cd web && npm run dev` (the add-song button needs the dev server: it runs prep on your machine).
+2. Press **L** (or the song button at the top right), then **+ Add a song**.
+3. Pick your audio file and your `.lrc` (or paste the lyrics). Title and artist are filled in from the `.lrc` tags when it has them.
+4. Press **Prepare song**. The log shows each step; a 4-minute song takes a few minutes on a laptop CPU. When it finishes, the song opens.
+
+Your files are copied to `my-songs/<song>/` and prep writes `web/public/songs/<song>/`. Git ignores both. The page finds Python in `.venv/` (or `venv/`) at the repo root, else `python3` on your PATH; set `FOLLOWSING_PYTHON=/path/to/python` to use another one.
+
+The library (**L**) lists every song you've prepared. Hover a song and press × to remove it from the library; your own files in `my-songs/` are kept.
+
+### From the terminal
+
+1. Put your audio file and your `.lrc` in `my-songs/` at the repo root.
 
    ```
    my-songs/
@@ -83,9 +96,9 @@ npm install
      --title "Arz Kiya Hai" --artist "Anuv Jain"
    ```
 
-   This writes `web/public/songs/arz-kiya-hai/` containing `instrumental.wav`, `vocals.wav` and `song.json`, and adds the song to the picker. Git ignores that folder too.
+   This writes `web/public/songs/arz-kiya-hai/` containing `instrumental.wav`, `vocals.wav` and `song.json`, and adds the song to the library.
 
-3. Start (or reload) the page with `cd web && npm run dev`, then choose the song from the picker at the top right. You can also go straight to `http://localhost:5173/#/arz-kiya-hai`.
+3. Reload the page and pick the song with **L**, or go straight to `http://localhost:5173/#/arz-kiya-hai`.
 
 On a laptop CPU, Demucs takes roughly 1–3× the song's length. A GPU is much faster.
 
@@ -142,7 +155,7 @@ The parser also handles several stamps on one line (`[00:10.00][01:20.00]chorus`
 * **React stays off the audio path.** React renders the lyric lines once per song. A single `requestAnimationFrame` loop in `App.jsx` reads the clock and calls `update(t)` on the lyrics, transport and visualizer. Those update the DOM directly through refs (a CSS `--p` variable per word drives the fill), so nothing re-renders during playback.
 * **Play, pause and seek** are messages to the worklet, which fades out and in so nothing clicks.
 
-Controls: **M** mic on/off · **F** follow on/off · **Space** play/pause · **← →** ±5 s · **↑ ↓** previous/next line · click a lyric line to jump to it · drag the bar to seek.
+Controls: **L** your songs · **M** mic on/off · **F** follow on/off · **Space** play/pause · **← →** ±5 s · **↑ ↓** previous/next line · click a lyric line to jump to it · drag the bar to seek.
 
 ---
 
@@ -150,9 +163,10 @@ Controls: **M** mic on/off · **F** follow on/off · **Space** play/pause · **�
 
 Turn the mic on (**M**) with headphones and press play. When the song has a vocal stem (`vocals.wav`, which prep makes), the voice panel shows the original melody as a soft ribbon ahead of your own pitch line, and **Follow me** is on (toggle with **F**).
 
-* **Sing slower or faster** and the music eases to your pace, between 0.7× and 1.4×. Its pitch stays the same.
-* **Stop singing** where the song expects a voice, and after about 0.7 s the music pauses: *Waiting for you*. Start the line again and it comes back in with you from the start of that line.
-* **Skip or repeat a line** and, once it is sure (about half a second), it jumps to where you are.
+* **Sing slower or faster** and the music eases to your pace within a couple of seconds, between 0.6× and 1.5×. Its pitch stays the same.
+* **Breathe, skip a note, come in a little late**: the music keeps going. Breaths are not stops.
+* **Stop singing** where the song expects a voice, and after about 1.6 s the music pauses: *Waiting for you*. When you sing again it carries on from where you stopped. Only if you'd barely started the line (under 2 s in) does it come back in from the start of the line, with you.
+* **Skip ahead** and it jumps forward once it's sure (about half a second). Jumping *back* (which replays lyrics) only happens if you're clearly 2.5 s or more behind for over a second, and never twice within 5 s.
 * Instrumental parts play through as recorded.
 * Pressing play, pause or seeking yourself always wins; follow picks up from the new spot.
 

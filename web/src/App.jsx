@@ -5,6 +5,7 @@ import Lyrics from './components/Lyrics.jsx'
 import Transport from './components/Transport.jsx'
 import Visualizer from './components/Visualizer.jsx'
 import VoicePanel from './components/VoicePanel.jsx'
+import Library from './components/Library.jsx'
 import { MicInput } from './audio/mic.js'
 import { loadGuide } from './audio/guide.js'
 import { FollowSession } from './audio/follow.js'
@@ -37,6 +38,8 @@ export default function App() {
   const [followOn, setFollowOn] = useState(true)
   const [follow, setFollow] = useState(null) // coarse follow status for the UI
   const sessionRef = useRef(null)
+  const [libOpen, setLibOpen] = useState(false)
+  const [reloadKey, setReloadKey] = useState(0)
 
   const lyricsRef = useRef(null)
   const transportRef = useRef(null)
@@ -60,17 +63,21 @@ export default function App() {
     else mic.start(engine.ensureContext())
   }, [mic, engine])
 
-  // Song list
+  // Song list (index.json is written by prep.py; without it, fall back to the demo)
+  const refreshSongs = useCallback(
+    () =>
+      fetch(`${SONGS}/index.json`, { cache: 'no-store' })
+        .then((r) => (r.ok ? r.json() : null))
+        .catch(() => null)
+        .then((d) => setSongs(d?.songs?.length ? d.songs : [{ id: 'demo', title: 'FollowSing Demo' }])),
+    [],
+  )
   useEffect(() => {
-    fetch(`${SONGS}/index.json`)
-      .then((r) => (r.ok ? r.json() : null))
-      .catch(() => null)
-      // index.json is written by prep.py; without it, fall back to the demo
-      .then((d) => setSongs(d?.songs?.length ? d.songs : [{ id: 'demo', title: 'FollowSing Demo' }]))
+    refreshSongs()
     const onHash = () => setSongId(songIdFromHash())
     window.addEventListener('hashchange', onHash)
     return () => window.removeEventListener('hashchange', onHash)
-  }, [])
+  }, [refreshSongs])
 
   // Default to the first real song, else the demo.
   useEffect(() => {
@@ -118,7 +125,7 @@ export default function App() {
     return () => {
       cancelled = true
     }
-  }, [songId, engine])
+  }, [songId, engine, reloadKey])
 
   // Follow mode: live whenever the mic is on and we know the song's melody.
   const micOn = micState.state === 'on'
@@ -193,9 +200,13 @@ export default function App() {
   // Keyboard: space = play/pause, ←/→ = ±5s, ↑/↓ = previous/next line
   useEffect(() => {
     const onKey = (e) => {
-      if (e.target.closest('input, select, textarea')) return
+      if (e.target.closest('input, select, textarea, [role=dialog]')) return
       if (e.key === 'm' || e.key === 'M') {
         toggleMic()
+        return
+      }
+      if (e.key === 'l' || e.key === 'L') {
+        setLibOpen(true)
         return
       }
       if (e.key === 'f' || e.key === 'F') {
@@ -246,19 +257,14 @@ export default function App() {
             Follow<em>Sing</em>
           </span>
         </a>
-        {songs.length > 1 && (
-          <label className="picker">
-            <span className="sr-only">Song</span>
-            <select value={songId || ''} onChange={(e) => (window.location.hash = `/${e.target.value}`)}>
-              {songs.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.title}
-                  {s.artist ? ` — ${s.artist}` : ''}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
+        <button className="songs-btn" onClick={() => setLibOpen(true)} title="Your songs (L)">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M9 18V6l11-2v12" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
+            <circle cx="6.5" cy="18" r="2.5" fill="currentColor" />
+            <circle cx="17.5" cy="16" r="2.5" fill="currentColor" />
+          </svg>
+          <span>{song ? song.title : 'Songs'}</span>
+        </button>
       </header>
 
       <main className="stage">
@@ -294,11 +300,30 @@ export default function App() {
           <div className="notice">
             <strong>No songs yet.</strong>
             <span>
-              Run <code>python prep/prep.py --audio song.mp3 --lrc song.lrc</code>, then reload.
+              Press <kbd>L</kbd> to add one, or run <code>python prep/prep.py --audio song.mp3 --lrc song.lrc</code>.
             </span>
           </div>
         )}
       </main>
+
+      <Library
+        open={libOpen}
+        onClose={() => setLibOpen(false)}
+        songs={songs}
+        currentId={songId}
+        onPick={(id) => {
+          setLibOpen(false)
+          window.location.hash = `/${id}`
+        }}
+        onChanged={async (id) => {
+          await refreshSongs()
+          if (id) {
+            setLibOpen(false)
+            if (id === songId) setReloadKey((k) => k + 1)
+            else window.location.hash = `/${id}`
+          }
+        }}
+      />
 
       <footer className="dock">
         <Visualizer ref={vizRef} engine={engine} ambientRef={ambientRef} />
@@ -323,7 +348,7 @@ export default function App() {
         <p className="hints">
           <kbd>Space</kbd> play · <kbd>←</kbd>
           <kbd>→</kbd> 5s · <kbd>↑</kbd>
-          <kbd>↓</kbd> line · <kbd>M</kbd> mic · <kbd>F</kbd> follow · click a line to jump
+          <kbd>↓</kbd> line · <kbd>M</kbd> mic · <kbd>F</kbd> follow · <kbd>L</kbd> songs · click a line to jump
         </p>
       </footer>
     </div>
