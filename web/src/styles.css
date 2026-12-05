@@ -642,7 +642,6 @@ kbd {
   text-overflow: ellipsis;
 }
 .voice__note {
-  margin-left: auto;
   font-family: var(--font-display);
   font-style: italic;
   font-size: 17px;
@@ -651,6 +650,64 @@ kbd {
   min-width: 2.4em;
   text-align: right;
 }
+.voice__note.is-push {
+  margin-left: auto;
+}
+
+.switch {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 10px 3px 3px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--ink-mute);
+  font: 600 11px var(--font-ui);
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    color 0.2s,
+    border-color 0.2s,
+    background 0.2s;
+}
+.switch__knob {
+  position: relative;
+  width: 26px;
+  height: 16px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  transition: background 0.25s var(--ease);
+}
+.switch__knob::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 0.25s var(--ease);
+}
+.switch.is-on {
+  color: var(--ink);
+  border-color: rgba(168, 139, 255, 0.35);
+  background: rgba(168, 139, 255, 0.1);
+}
+.switch.is-on .switch__knob {
+  background: linear-gradient(90deg, var(--pink), var(--violet));
+}
+.switch.is-on .switch__knob::after {
+  transform: translateX(10px);
+}
+.switch:focus-visible {
+  outline: 2px solid var(--sky);
+  outline-offset: 2px;
+}
+
 .voice__trace {
   width: 100%;
   height: 72px;

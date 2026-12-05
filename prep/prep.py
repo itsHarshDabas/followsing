@@ -381,6 +381,8 @@ def main(argv: list[str] | None = None) -> None:
         "title": title,
         "artist": artist,
         "audio": audio_name,
+        # the vocal stem is the guide melody that follow mode tracks you against
+        **({"vocals": "vocals.wav"} if (out_dir / "vocals.wav").exists() else {}),
         "duration": round(duration, 3),
         "script": script,
         "alignment": {
